@@ -909,6 +909,30 @@ process.on('uncaughtException', (err) => {
   console.error('[creatorhq] uncaughtException:', err?.message || err);
 });
 
+// ── Seed data on boot ────────────────────────────────────────────────────────
+// When the Railway persistent volume is freshly mounted (or empty) the DATA_DIR
+// contains no seed files. data-seed/ lives outside the volume mount path and
+// ships with the repo, so it's always present. On each boot we copy any missing
+// seed files across — idempotent, never overwrites existing data, safe forever.
+const SEED_DIR  = path.join(__dirname, 'data-seed'); // repo-bundled, not on volume
+const SEED_FILES = ['KhKumalo.json', 'sample.json', 'privacy.md', 'terms.md'];
+
+if (!existsSync(DATA_DIR)) mkdirSync(DATA_DIR, { recursive: true });
+if (existsSync(SEED_DIR)) {
+  for (const filename of SEED_FILES) {
+    const src  = path.join(SEED_DIR, filename);
+    const dest = path.join(DATA_DIR, filename);
+    if (existsSync(src) && !existsSync(dest)) {
+      try {
+        writeFileSync(dest, readFileSync(src));
+        console.log(`[seed] copied ${filename} → data/`);
+      } catch (err) {
+        console.warn(`[seed] could not copy ${filename}: ${err.message}`);
+      }
+    }
+  }
+}
+
 // Local boot — skipped when imported by a serverless runtime.
 // Railway sets PORT automatically; explicit 0.0.0.0 bind ensures the
 // proxy can reach us on IPv4 even if the default node bind is v6-only.
