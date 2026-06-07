@@ -716,7 +716,15 @@ function creatorJSONLD(creator) {
 
   // Strip undefined values so JSON stays clean
   const clean = JSON.parse(JSON.stringify(entity));
-  return `<script type="application/ld+json">\n${JSON.stringify(clean, null, 2)}\n</script>`;
+  // Escape <, >, & as unicode JSON escapes before embedding in a <script> tag.
+  // JSON.stringify alone does NOT escape these, so a field like a creator name
+  // containing "</script>" would close the tag early and ship stored XSS. The
+  // \uXXXX forms are valid JSON, parse identically, and can't break out.
+  const safeJson = JSON.stringify(clean, null, 2)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026');
+  return `<script type="application/ld+json">\n${safeJson}\n</script>`;
 }
 
 // ---- shared head / fonts / base CSS (used by form + landing) ----

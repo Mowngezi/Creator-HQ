@@ -7,6 +7,9 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --env-file=.env --watch server.js",
+    "test": "node --test",
+    "test:watch": "node --test --watch",
+    "test:coverage": "node --test --experimental-test-coverage",
     "migrate:khanyi": "node --env-file=.env scripts/migrate-khanyi.mjs"
   },
   "dependencies": {
