@@ -7,8 +7,13 @@
 //
 //   node scripts/seed-khanyi-ownership.mjs
 //
-// On the live host, run it inside the running service (for Railway:
-// `railway ssh`, then the command above) so it writes to the mounted volume.
+// Where it writes:
+// - Supabase, when SUPABASE_URL and SUPABASE_SECRET_KEY are set (and
+//   CREATORHQ_DISABLE_SUPABASE isn't true). This is the live store on Vercel.
+//   Run from your own machine with the live keys in .env:
+//     node --env-file=.env scripts/seed-khanyi-ownership.mjs
+//   The kit's row must exist first (npm run migrate:khanyi).
+// - Otherwise data/KhKumalo.json on disk (local dev, or a host with a volume).
 // data/*.json is gitignored: never commit the result, because the owner
 // token in it unlocks editing for anyone who has it.
 //
@@ -24,12 +29,51 @@ import { readFileSync, writeFileSync, existsSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createInterface } from 'readline';
+import { createClient } from '@supabase/supabase-js';
 import { buildOwnershipBlock, normaliseDob, detectContactType, isOwnershipRevoked } from '../lib/ownership.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = path.resolve(__dirname, '..');
-const SEED_PATH = path.join(PROJECT_ROOT, 'data', 'KhKumalo.json');
+const CREATOR_ID = 'KhKumalo';
+const SEED_PATH = path.join(PROJECT_ROOT, 'data', `${CREATOR_ID}.json`);
+const BUNDLED_PATH = path.join(PROJECT_ROOT, 'data-seed', `${CREATOR_ID}.json`);
+
+const USE_SUPABASE = !!(process.env.SUPABASE_URL && process.env.SUPABASE_SECRET_KEY)
+  && process.env.CREATORHQ_DISABLE_SUPABASE !== 'true';
+const supabase = USE_SUPABASE
+  ? createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SECRET_KEY, { auth: { persistSession: false } })
+  : null;
+
+async function loadRecord() {
+  if (USE_SUPABASE) {
+    const { data, error } = await supabase
+      .from('creators').select('id, data').eq('id', CREATOR_ID).maybeSingle();
+    if (error) throw new Error(`Supabase read failed: ${error.message}`);
+    if (!data) {
+      console.error(`No creators row for ${CREATOR_ID} in Supabase. Run: npm run migrate:khanyi`);
+      process.exit(1);
+    }
+    return data.data || {};
+  }
+  const src = existsSync(SEED_PATH) ? SEED_PATH : BUNDLED_PATH;
+  if (!existsSync(src)) {
+    console.error(`No record at ${SEED_PATH} or ${BUNDLED_PATH}`);
+    process.exit(1);
+  }
+  return JSON.parse(readFileSync(src, 'utf8'));
+}
+
+async function saveRecord(json) {
+  if (USE_SUPABASE) {
+    const { error } = await supabase
+      .from('creators').update({ data: json }).eq('id', CREATOR_ID);
+    if (error) throw new Error(`Supabase write failed: ${error.message}`);
+    return `Supabase creators row ${CREATOR_ID}`;
+  }
+  writeFileSync(SEED_PATH, JSON.stringify(json, null, 2) + '\n', 'utf8');
+  return 'data/KhKumalo.json';
+}
 
 const args = new Set(process.argv.slice(2));
 const FORCE = args.has('--force');
@@ -45,12 +89,7 @@ function prompt(question) {
 }
 
 async function main() {
-  if (!existsSync(SEED_PATH)) {
-    console.error(`No seed file at ${SEED_PATH}`);
-    process.exit(1);
-  }
-
-  const json = JSON.parse(readFileSync(SEED_PATH, 'utf8'));
+  const json = await loadRecord();
 
   // A revoked block (its secrets were published) counts as no block: it can
   // no longer unlock editing, so replacing it needs no --force.
@@ -89,10 +128,10 @@ async function main() {
   const ownership = buildOwnershipBlock({ contact, dob: normalised });
 
   json.ownership = ownership;
-  writeFileSync(SEED_PATH, JSON.stringify(json, null, 2) + '\n', 'utf8');
+  const where = await saveRecord(json);
 
   console.log('');
-  console.log('=== ownership block written to data/KhKumalo.json ===');
+  console.log(`=== ownership block written to ${where} ===`);
   console.log('Contact type:    ', ownership.contact_type);
   console.log('Created at:      ', ownership.created_at);
   console.log('Owner token:     ', ownership.owner_token);

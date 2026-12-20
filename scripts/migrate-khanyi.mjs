@@ -39,7 +39,12 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_SECRET_KEY, {
 
 const BUCKET = 'creator-photos';
 const CREATOR_ID = 'KhKumalo';
-const JSON_PATH = path.join(projectRoot, 'data', `${CREATOR_ID}.json`);
+// Live data/ copy if present, else the bundled starter record (data/*.json is
+// gitignored, so a fresh clone only has data-seed/).
+const LIVE_JSON_PATH = path.join(projectRoot, 'data', `${CREATOR_ID}.json`);
+const SEED_JSON_PATH = path.join(projectRoot, 'data-seed', `${CREATOR_ID}.json`);
+let JSON_PATH = LIVE_JSON_PATH;
+try { await fs.access(LIVE_JSON_PATH); } catch { JSON_PATH = SEED_JSON_PATH; }
 const PHOTO_SRC = path.join(projectRoot, 'uploads', 'pnkr6y9NW0.JPG');
 const PHOTO_DEST = `${CREATOR_ID}/photo.jpg`;
 
