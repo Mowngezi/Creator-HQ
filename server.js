@@ -25,6 +25,11 @@ const __dirname = path.dirname(__filename);
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
+// On Vercel the app runs as a serverless function: the filesystem is read-only
+// (so data and photos must live in Supabase), there's no long-running process
+// to call listen() on, and request bodies are capped at about 4.5 MB.
+const ON_VERCEL = !!process.env.VERCEL;
+
 const app = express();
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
@@ -52,7 +57,9 @@ app.get('/healthz', (_req, res) => {
 // 365x1123 and the template forces aspect via object-fit; we keep the spec in JSON.
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 8 * 1024 * 1024 },
+  // The form crops photos in the browser to a small JPEG before upload, so this
+  // limit only bites when that step fails. Vercel rejects bodies over ~4.5 MB.
+  limits: { fileSize: (ON_VERCEL ? 4 : 8) * 1024 * 1024 },
 });
 
 // -------- Data layer --------
@@ -71,6 +78,7 @@ const upload = multer({
 //   CREATORHQ_SUPABASE_TIMEOUT_MS=2000  per-call timeout before falling back
 
 const DATA_DIR = path.join(__dirname, 'data');
+const SEED_DIR = path.join(__dirname, 'data-seed'); // repo-bundled starter records
 const SUPABASE_TIMEOUT_MS = parseInt(process.env.CREATORHQ_SUPABASE_TIMEOUT_MS, 10) || 2000;
 const SUPABASE_DISABLED = process.env.CREATORHQ_DISABLE_SUPABASE === 'true';
 
@@ -93,7 +101,11 @@ function isUnreachableError(err) {
 
 function loadCreatorFromDisk(id) {
   if (!/^[A-Za-z0-9_-]+$/.test(id)) return null;
-  const file = path.join(DATA_DIR, `${id}.json`);
+  // Live data first; fall back to the bundled starter record. On a host with
+  // no writable disk (Vercel) the boot-time seed copy can't happen, so the
+  // starter record is read straight from data-seed/.
+  let file = path.join(DATA_DIR, `${id}.json`);
+  if (!existsSync(file)) file = path.join(SEED_DIR, `${id}.json`);
   if (!existsSync(file)) return null;
   try {
     return JSON.parse(readFileSync(file, 'utf8'));
@@ -903,6 +915,18 @@ if (AUTH_ENABLED) {
   app.post('/api/auth/verify', authDisabledHandler);
 }
 
+// Upload errors from multer (e.g. a photo over the size limit) get a readable
+// page instead of Express's default stack-trace 500.
+app.use((err, req, res, next) => {
+  if (err?.code === 'LIMIT_FILE_SIZE') {
+    return res.status(413).type('html').send(renderCreateErrorHTML({
+      status: 413,
+      message: 'That photo is too large. Use one under 4 MB and try again.'
+    }));
+  }
+  next(err);
+});
+
 // Catch-all 404 — every other route lands here. Renders the branded 404
 // instead of Express's default text 404, so a stale share link is still on-brand.
 app.use((req, res) => {
@@ -922,11 +946,10 @@ process.on('uncaughtException', (err) => {
 // contains no seed files. data-seed/ lives outside the volume mount path and
 // ships with the repo, so it's always present. On each boot we copy any missing
 // seed files across — idempotent, never overwrites existing data, safe forever.
-const SEED_DIR  = path.join(__dirname, 'data-seed'); // repo-bundled, not on volume
 const SEED_FILES = ['KhKumalo.json', 'sample.json', 'privacy.md', 'terms.md'];
 
-if (!existsSync(DATA_DIR)) mkdirSync(DATA_DIR, { recursive: true });
-if (existsSync(SEED_DIR)) {
+if (!ON_VERCEL && !existsSync(DATA_DIR)) mkdirSync(DATA_DIR, { recursive: true });
+if (!ON_VERCEL && existsSync(SEED_DIR)) {
   for (const filename of SEED_FILES) {
     const src  = path.join(SEED_DIR, filename);
     const dest = path.join(DATA_DIR, filename);
@@ -946,7 +969,7 @@ if (existsSync(SEED_DIR)) {
 // proxy can reach us on IPv4 even if the default node bind is v6-only.
 const PORT = process.env.PORT || 3001;
 const HOST = process.env.HOST || '0.0.0.0';
-if (process.env.NODE_ENV !== 'test') {
+if (process.env.NODE_ENV !== 'test' && !ON_VERCEL) {
   app.listen(PORT, HOST, () => {
     console.log(`CreatorHQ live at http://${HOST}:${PORT}`);
     // Surface storage health at boot so we know if Supabase is reachable.
