@@ -3071,19 +3071,33 @@ async function downloadRateCardPDF() {
   page.style.boxShadow           = 'none';
 
   try {
+    // Capture the whole card, however tall. A creator with many rates or
+    // packages can run past one A4 page; capturing only the first 1123px
+    // used to cut the bottom (contact and footer) off silently. Instead we
+    // scale a taller card down so it still fits on one page.
+    const W = 794, H = 1123;
+    const fullH = Math.max(H, Math.ceil(page.scrollHeight));
     const canvas = await html2canvas(page, {
       scale: 2,
       useCORS: true,
       logging: false,
-      width: 794,
-      height: 1123,
-      windowWidth: 794,
+      width: W,
+      height: fullH,
+      windowWidth: W,
       backgroundColor: '#f0ece4',
     });
 
     const imgData = canvas.toDataURL('image/jpeg', 0.97);
-    const pdf = new jsPDF({ unit: 'px', format: [794, 1123], orientation: 'portrait' });
-    pdf.addImage(imgData, 'JPEG', 0, 0, 794, 1123);
+    const pdf = new jsPDF({ unit: 'px', format: [W, H], orientation: 'portrait' });
+    if (fullH > H) {
+      const fit = H / fullH;
+      const drawW = W * fit;
+      pdf.setFillColor(240, 236, 228);
+      pdf.rect(0, 0, W, H, 'F');
+      pdf.addImage(imgData, 'JPEG', (W - drawW) / 2, 0, drawW, H);
+    } else {
+      pdf.addImage(imgData, 'JPEG', 0, 0, W, H);
+    }
     pdf.save('${firstName.replace(/[^A-Za-z]/g, '')}-${lastName.replace(/[^A-Za-z]/g, '') || 'Creator'}-RateCard.pdf');
   } finally {
     page.style.width               = prevW;
