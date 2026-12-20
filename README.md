@@ -58,6 +58,12 @@ SUPABASE_PUBLISHABLE_KEY=...
 
 Reads + writes try Supabase first (with a 2s timeout) and fall through to disk on any unreachable error.
 
+## Edit access and secrets
+
+A kit's `ownership` block (owner token, salt, recovery hashes) is a secret: the owner token alone unlocks editing. Never commit live `data/*.json`; they are gitignored and seeded on boot from `data-seed/`, which carries no ownership.
+
+Blocks whose secrets were published are listed by SHA-256 fingerprint in `lib/ownership.mjs` and no longer unlock editing or recovery. To give such a kit a fresh owner, run `node scripts/seed-khanyi-ownership.mjs` inside the live service (Railway: `railway ssh`).
+
 ## Auth (currently off)
 
 Set `CREATORHQ_AUTH_ENABLED=true` only after these prerequisites:

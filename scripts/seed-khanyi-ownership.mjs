@@ -5,8 +5,12 @@
 // ownership block, so Mongezi can edit her kit via the recovery flow on any
 // browser. Run interactively from the project root:
 //
-//   cd projects/creatorhq-pilot-v2
 //   node scripts/seed-khanyi-ownership.mjs
+//
+// On the live host, run it inside the running service (for Railway:
+// `railway ssh`, then the command above) so it writes to the mounted volume.
+// data/*.json is gitignored: never commit the result, because the owner
+// token in it unlocks editing for anyone who has it.
 //
 // Prompts for a recovery contact (email or SA phone) + a date of birth.
 // Writes ownership { owner_token, salt, contact_hash, dob_hash, contact_type,
@@ -20,7 +24,7 @@ import { readFileSync, writeFileSync, existsSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createInterface } from 'readline';
-import { buildOwnershipBlock, normaliseDob, detectContactType } from '../lib/ownership.mjs';
+import { buildOwnershipBlock, normaliseDob, detectContactType, isOwnershipRevoked } from '../lib/ownership.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -48,7 +52,9 @@ async function main() {
 
   const json = JSON.parse(readFileSync(SEED_PATH, 'utf8'));
 
-  if (json.ownership && !FORCE) {
+  // A revoked block (its secrets were published) counts as no block: it can
+  // no longer unlock editing, so replacing it needs no --force.
+  if (json.ownership && !FORCE && !isOwnershipRevoked(json.ownership)) {
     console.log('Khanyi already has an ownership block. Pass --force to overwrite.');
     console.log('Existing ownership.created_at:', json.ownership.created_at);
     process.exit(0);
