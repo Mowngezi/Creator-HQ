@@ -15,7 +15,7 @@ import { supabaseAdmin } from './lib/supabase.mjs';
 import { uploadCreatorPhoto } from './lib/photoStorage.mjs';
 import {
   buildOwnershipBlock, setOwnerCookie, readOwnerCookie, clearOwnerCookie,
-  verifyOwnership, verifyRecoveryCredentials,
+  verifyOwnership, verifyRecoveryCredentials, isOwnershipRevoked,
   detectContactType, normaliseDob
 } from './lib/ownership.mjs';
 import { readFileSync, existsSync, writeFileSync, readdirSync, mkdirSync, renameSync, unlinkSync } from 'fs';
@@ -649,6 +649,11 @@ app.get('/c/:id/recover', async (req, res) => {
     if (!creator.ownership) {
       return res.status(403).type('html').send(renderNotYoursHTML(creator));
     }
+    // Ownership secrets were published, so recovery can never succeed until
+    // the operator resets the block. Say so instead of showing a dead form.
+    if (isOwnershipRevoked(creator.ownership)) {
+      return res.status(403).type('html').send(renderRecoverHTML(creator, { flash: 'reset' }));
+    }
     res.type('html').send(renderRecoverHTML(creator, { flash: req.query.err || null }));
   } catch (err) {
     console.error('GET /c/:id/recover failed:', err.message);
@@ -662,6 +667,9 @@ app.post('/c/:id/recover', async (req, res) => {
     if (!creator) return res.status(404).type('html').send(renderNotFoundHTML({ what: 'creator' }));
     if (!creator.ownership) {
       return res.status(403).type('html').send(renderNotYoursHTML(creator));
+    }
+    if (isOwnershipRevoked(creator.ownership)) {
+      return res.status(403).type('html').send(renderRecoverHTML(creator, { flash: 'reset' }));
     }
 
     // Rate-limit before doing any hashing. Cookie-based; not bulletproof

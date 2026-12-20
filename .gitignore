@@ -4,10 +4,9 @@ uploads/*
 data/*.json
 !data/.gitkeep
 
-# Baked-in pilot records — required for Railway deploy where filesystem is ephemeral.
-# Remove these exceptions once Supabase / Vercel Blob is wired for persistence.
-!data/KhKumalo.json
-!data/sample.json
+# Pilot records are seeded on boot from data-seed/ (see server.js), so live
+# data/*.json stays out of git. Those files carry ownership secrets once a
+# kit has an owner; committing them publishes the key that unlocks editing.
 !uploads/pnkr6y9NW0.JPG
 
 .env

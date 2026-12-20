@@ -328,7 +328,10 @@ export function renderRecoverHTML(creator, { flash = null } = {}) {
     ? 'We could not verify those details. Try again.'
     : flash === 'rate_limited'
       ? 'Too many attempts. Wait an hour and try again.'
-      : '';
+      : flash === 'reset'
+        ? 'Edit access to this kit is being reset. Email mongezi@simulacra.studio and we will get you back in.'
+        : '';
+  const showForm = flash !== 'reset';
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -365,7 +368,7 @@ export function renderRecoverHTML(creator, { flash = null } = {}) {
     <h1>Edit access on <em>this device.</em></h1>
     <p class="lede">Confirm the contact and date of birth you set when you built this kit. We never stored the raw values; we hash and compare.</p>
     ${flashMsg ? `<div class="flash">${esc(flashMsg)}</div>` : ''}
-    <form method="post" action="/c/${id}/recover">
+    ${showForm ? `<form method="post" action="/c/${id}/recover">
       <label>Contact <span style="text-transform:none;letter-spacing:0;color:rgba(248,245,240,0.4);">· email or SA cell</span></label>
       <input name="recovery_contact" type="text" inputmode="email" autocomplete="email" placeholder="you@example.com  or  0821234567" required />
 
@@ -377,7 +380,7 @@ export function renderRecoverHTML(creator, { flash = null } = {}) {
       </div>
 
       <button type="submit">Recover access</button>
-    </form>
+    </form>` : ''}
     <div class="alt">
       Wrong kit? <a href="/c/${id}">View it as a visitor</a> · or <a href="/new">build your own</a>.
     </div>
@@ -4326,6 +4329,9 @@ function renderNudge(creator) {
   // Only show for profiles that have no ownership block yet (true drafts).
   // creator.ownership is set when the creator has locked the link to an account.
   if (creator.ownership?.owner_token || creator.owner_id) return '';
+  // The sign-in buttons below call routes that return 503 while auth is off,
+  // so the prompt only shows once sign-in is switched on.
+  if (process.env.CREATORHQ_AUTH_ENABLED !== 'true') return '';
 
   return `
     <div class="nudge">
